@@ -1,0 +1,2302 @@
+---
+title: "Implementasi Teknik Data Wrangling pada Data Kemiskinan dan Pendidikan Sumatera Bagian Selatan Tahun 2025"
+author: "Kelompok 5"
+date: "23/11/2026"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: false
+    theme: readable
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE
+)
+# format angka gaya Indonesia untuk teks inline (koma desimal)
+fmt <- function(x, d = 2) format(round(x, d), nsmall = d, decimal.mark = ",")
+```
+
+# BAB I. PENDAHULUAN
+
+## 1.1 Latar Belakang
+
+Data wrangling merupakan proses pengolahan data mentah menjadi data yang lebih bersih, terstruktur, konsisten, dan siap digunakan untuk analisis statistik.
+
+Pada tugas besar ini, dataset yang digunakan adalah data persentase penduduk miskin usia 15 tahun ke atas menurut kabupaten/kota dan pendidikan yang ditamatkan di wilayah Sumatera Bagian Selatan (Sumbagsel) tahun 2025. Wilayah tersebut mencakup lima provinsi, yaitu Jambi, Sumatera Selatan, Bangka Belitung, Bengkulu, dan Lampung (Tabel 3.1, BPS).
+
+Dataset tersebut dipilih karena memiliki beberapa permasalahan kualitas data, seperti nilai yang hilang (missing value), penggunaan simbol nonnumerik, serta struktur tabel yang memuat ringkasan provinsi dan data kabupaten/kota.
+
+Oleh karena itu, diperlukan beberapa teknik data wrangling agar dataset dapat digunakan secara lebih optimal.
+
+## 1.2 Tujuan
+
+1.  Mengidentifikasi struktur dan kualitas dataset.
+2.  Melakukan pembersihan data.
+3.  Menciptakan variabel baru.
+4.  Melakukan subsetting dan sorting.
+5.  Melakukan recoding data.
+6.  Melakukan merging data.
+7.  Melakukan reshaping data.
+8.  Mengevaluasi hasil akhir pengolahan data.
+
+# BAB II. IDENTIFIKASI DATA
+
+## 2.1 Import Package
+
+Tahap pertama adalah memanggil package yang digunakan dalam proses pengolahan data.
+
+```{r package}
+library(readxl)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(knitr)
+```
+
+**Evaluasi:**
+
+Package `readxl` digunakan untuk membaca file Excel, `dplyr` digunakan untuk manipulasi data, `tidyr` digunakan untuk mengubah struktur data, `ggplot2` digunakan untuk visualisasi, dan `knitr` digunakan untuk menampilkan tabel.
+
+## 2.2 Import Dataset
+
+Dataset diimpor menggunakan fungsi `read_excel()`.
+
+Sesuaikan lokasi file dengan tempat penyimpanan dataset pada komputer. Cara paling mudah: letakkan file `.xlsx` satu folder dengan file `.Rmd` ini.
+
+```{r import}
+# Import dataset (semua kolom dibaca sebagai teks agar simbol dapat diperiksa)
+data_raw <- read_excel(
+  "Tabel_3.1_Kemiskinan_Pendidikan_Sumbagsel_2025.xlsx",
+  skip = 4,
+  col_names = FALSE,
+  col_types = "text"
+)
+
+# Memberikan nama kolom
+colnames(data_raw) <- c(
+  "No",
+  "Kabupaten_Kota",
+  "Kurang_dari_SD",
+  "Tamat_SD_SMP",
+  "SMA_ke_atas"
+)
+
+# Menyimpan salinan data tepat setelah import sebagai kondisi awal
+# Salinan ini tidak akan ikut berubah pada proses cleaning berikutnya
+data_raw_awal <- data_raw
+
+# Menampilkan 10 baris pertama
+head(data_raw, 10)
+```
+
+**Evaluasi:**
+
+Dataset berhasil dibaca sebagai data frame. Seluruh kolom sementara dibaca sebagai teks agar proses identifikasi dan pembersihan simbol dapat dilakukan sebelum konversi ke tipe data yang sesuai.
+
+## 2.3 Identifikasi Struktur Data
+
+```{r struktur}
+dim(data_raw)
+
+str(data_raw)
+
+summary(data_raw)
+
+head(data_raw)
+```
+
+**Evaluasi:**
+
+Pemeriksaan dilakukan untuk mengetahui jumlah baris dan kolom, tipe data, serta gambaran awal nilai pada setiap variabel.
+
+Pada tahap ini juga perlu diperhatikan bahwa baris ringkasan provinsi, baris kosong pemisah antarprovinsi, dan catatan kaki sumber belum termasuk observasi kabupaten/kota.
+
+## 2.4 Visualisasi Data Awal (*Before Wrangling*)
+
+Visualisasi pada bagian ini dibuat sebagai kondisi **sebelum wrangling** yang berpasangan langsung dengan lima visualisasi pada **Bab IX. Visualisasi Dampak Data Wrangling**. Jadi, bagian ini bukan mengulang grafik rata-rata pendidikan, boxplot, dan Top 10, melainkan memperlihatkan kondisi awal dari aspek yang nanti diubah pada Bab IX: jumlah kolom, kolom baru, variabel hasil *creating new variables*, recoding, serta struktur *reshaping* dan *merging*.
+
+Seluruh grafik menggunakan palet warna yang sama dengan Bab IX: navy (`#142D4E`), orange (`#F28C28`), orange muda (`#F6C77A`), dan putih (`#FFFFFF`). Data sumber tetap dipertahankan; penyesuaian di bawah hanya dilakukan pada objek bantu untuk kebutuhan visualisasi.
+
+```{r persiapan-viz-awal}
+warna_navy <- "#142D4E"
+warna_orange <- "#F28C28"
+warna_orange_muda <- "#F6C77A"
+warna_putih <- "#FFFFFF"
+
+# Menyiapkan salinan data detail untuk visualisasi awal.
+# Ini tidak mengubah data_raw_awal yang menjadi arsip kondisi setelah import.
+ubah_angka_awal <- function(x) {
+  x <- trimws(as.character(x))
+  x[x %in% c("", "NA", "–", "—", "-")] <- NA
+  suppressWarnings(as.numeric(gsub(",", ".", x)))
+}
+
+data_detail_raw <- data_raw_awal %>%
+  mutate(
+    No = trimws(as.character(No)),
+    Kabupaten_Kota = trimws(as.character(Kabupaten_Kota))
+  ) %>%
+  filter(
+    !is.na(No),
+    No != "",
+    !is.na(Kabupaten_Kota),
+    Kabupaten_Kota != ""
+  ) %>%
+  mutate(
+    across(
+      c(Kurang_dari_SD, Tamat_SD_SMP, SMA_ke_atas),
+      ubah_angka_awal
+    )
+  )
+```
+
+### 2.4.1 Kondisi awal jumlah kolom (*Before* untuk Bab IX.1)
+
+Grafik ini menunjukkan jumlah kolom pada data tepat setelah proses import. Nilai ini menjadi titik awal untuk dibandingkan dengan jumlah kolom setelah cleaning dan seluruh teknik wrangling pada Bab IX.1.
+
+```{r viz-awal-jumlah-kolom}
+struktur_awal <- data.frame(
+  Tahap = "Data awal (import)",
+  Jumlah_Kolom = ncol(data_raw_awal)
+)
+
+ggplot(
+  struktur_awal,
+  aes(x = Tahap, y = Jumlah_Kolom)
+) +
+  geom_col(fill = warna_navy, width = 0.6, color = warna_navy) +
+  geom_text(
+    aes(label = Jumlah_Kolom),
+    vjust = -0.5,
+    color = warna_navy,
+    fontface = "bold",
+    size = 4
+  ) +
+  expand_limits(y = max(struktur_awal$Jumlah_Kolom) * 1.2) +
+  labs(
+    title = "Jumlah Kolom Data Sebelum Wrangling",
+    subtitle = "Titik awal pembanding untuk grafik perubahan jumlah kolom pada Bab IX.1",
+    x = "Tahap pengolahan",
+    y = "Jumlah kolom"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", color = warna_navy),
+    plot.subtitle = element_text(color = warna_orange),
+    axis.title = element_text(color = warna_navy),
+    axis.text = element_text(color = warna_navy),
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = warna_putih),
+    plot.background = element_rect(fill = warna_putih)
+  )
+```
+
+### 2.4.2 Kondisi awal kolom tambahan (*Before* untuk Bab IX.2)
+
+Pada saat data baru diimpor, belum ada kolom tambahan hasil tahapan wrangling. Grafik ini menjadi pembanding untuk daftar kolom baru yang muncul pada Bab IX.2.
+
+```{r viz-awal-kolom-baru}
+kolom_tambahan_awal <- data.frame(
+  Status = "Belum ada kolom tambahan",
+  Jumlah = 0
+)
+
+ggplot(
+  kolom_tambahan_awal,
+  aes(x = Status, y = Jumlah)
+) +
+  geom_col(fill = warna_navy, width = 0.6, color = warna_navy) +
+  geom_text(
+    aes(label = "0 kolom"),
+    vjust = -0.5,
+    color = warna_navy,
+    fontface = "bold",
+    size = 4
+  ) +
+  expand_limits(y = 1) +
+  labs(
+    title = "Kolom Tambahan Sebelum Wrangling",
+    subtitle = "Belum terdapat variabel hasil penambahan atau transformasi",
+    x = "Kondisi data",
+    y = "Jumlah kolom tambahan"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", color = warna_navy),
+    plot.subtitle = element_text(color = warna_orange),
+    axis.title = element_text(color = warna_navy),
+    axis.text = element_text(color = warna_navy),
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = warna_putih),
+    plot.background = element_rect(fill = warna_putih)
+  )
+```
+
+### 2.4.3 Kondisi awal variabel baru (*Before* untuk Bab IX.3)
+
+Empat variabel `ID_Wilayah`, `ID_Baru`, `Jenis_Wilayah`, dan `Total_Persentase` belum tersedia pada data hasil import. Karena itu, sebelum wrangling jumlah variabel baru yang telah terbentuk adalah nol. Bab IX.3 memperlihatkan jumlah nilai terisi dan missing setelah variabel-variabel tersebut dibuat.
+
+```{r viz-awal-creating-variables}
+variabel_belum_dibuat <- data.frame(
+  Variabel = c(
+    "ID_Wilayah",
+    "ID_Baru",
+    "Jenis_Wilayah",
+    "Total_Persentase"
+  ),
+  Jumlah_Terisi = 0,
+  Jumlah_Missing = 0,
+  Status = "Belum dibentuk"
+)
+
+ggplot(
+  variabel_belum_dibuat,
+  aes(x = Variabel, y = 1)
+) +
+  geom_tile(
+    fill = warna_navy,
+    color = warna_putih,
+    width = 0.8,
+    height = 0.65
+  ) +
+  geom_text(
+    aes(label = "Belum dibuat"),
+    color = warna_putih,
+    fontface = "bold",
+    size = 3
+  ) +
+  scale_y_continuous(NULL, breaks = NULL) +
+  labs(
+    title = "Variabel Baru Sebelum Wrangling",
+    subtitle = "Keempat variabel belum dibentuk pada data hasil import",
+    x = "Variabel yang nantinya dibuat"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", color = warna_navy),
+    plot.subtitle = element_text(color = warna_orange),
+    axis.title.x = element_text(color = warna_navy),
+    axis.text.x = element_text(color = warna_navy),
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    panel.grid = element_blank(),
+    panel.background = element_rect(fill = warna_putih),
+    plot.background = element_rect(fill = warna_putih)
+  )
+```
+
+### 2.4.4 Kondisi awal kategori SMA ke atas (*Before* untuk Bab IX.4)
+
+Sebelum recoding, `SMA_ke_atas` masih berupa nilai persentase numerik dan belum memiliki kolom kategori `Kategori_SMA`. Untuk membuat perbandingan yang setara dengan grafik Bab IX.4, nilai numerik sumber dikelompokkan sementara hanya untuk keperluan grafik menggunakan batas kategori yang sama. Pengelompokan sementara ini tidak menambahkan atau mengubah kolom pada data awal.
+
+```{r viz-awal-recoding}
+rekap_recoding_awal <- data_detail_raw %>%
+  filter(!is.na(SMA_ke_atas)) %>%
+  mutate(
+    Kategori_SMA = cut(
+      SMA_ke_atas,
+      breaks = c(-Inf, 25, 40, Inf),
+      labels = c("Rendah", "Sedang", "Tinggi"),
+      right = FALSE
+    )
+  ) %>%
+  count(Kategori_SMA, name = "Jumlah_Wilayah")
+
+ggplot(
+  rekap_recoding_awal,
+  aes(x = Kategori_SMA, y = Jumlah_Wilayah, fill = Kategori_SMA)
+) +
+  geom_col(width = 0.65, color = warna_navy) +
+  geom_text(
+    aes(label = Jumlah_Wilayah),
+    vjust = -0.5,
+    color = warna_navy,
+    fontface = "bold",
+    size = 4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Rendah" = warna_navy,
+      "Sedang" = warna_orange,
+      "Tinggi" = warna_orange_muda
+    ),
+    drop = FALSE
+  ) +
+  expand_limits(y = max(rekap_recoding_awal$Jumlah_Wilayah) * 1.15) +
+  labs(
+    title = "Pengelompokan Sementara Nilai SMA ke Atas Sebelum Recoding",
+    subtitle = "Kategori dihitung hanya untuk visualisasi, belum menjadi variabel pada dataset",
+    x = "Kelompok nilai untuk pembanding",
+    y = "Jumlah kabupaten/kota"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", color = warna_navy),
+    plot.subtitle = element_text(color = warna_orange),
+    axis.title = element_text(color = warna_navy),
+    axis.text = element_text(color = warna_navy),
+    legend.position = "none",
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = warna_putih),
+    plot.background = element_rect(fill = warna_putih)
+  )
+```
+
+### 2.4.5 Kondisi awal struktur data (*Before* untuk Bab IX.5)
+
+Data hasil import masih berbentuk *wide*: setiap kategori pendidikan berada pada kolom tersendiri. Pada tahap ini belum dilakukan proses *reshaping* maupun *merging*. Grafik berikut menjadi titik awal pembanding dengan perubahan jumlah baris dan kolom pada Bab IX.5.
+
+```{r viz-awal-struktur}
+dimensi_awal <- data.frame(
+  Tahap = "Data awal (wide)",
+  Ukuran = c("Jumlah baris", "Jumlah kolom"),
+  Jumlah = c(nrow(data_raw_awal), ncol(data_raw_awal))
+)
+
+ggplot(
+  dimensi_awal,
+  aes(x = Tahap, y = Jumlah, fill = Ukuran)
+) +
+  geom_col(position = "dodge", width = 0.6) +
+  geom_text(
+    aes(label = Jumlah),
+    position = position_dodge(width = 0.6),
+    vjust = -0.45,
+    color = warna_navy,
+    fontface = "bold",
+    size = 3.5
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Jumlah baris" = warna_navy,
+      "Jumlah kolom" = warna_orange
+    )
+  ) +
+  labs(
+    title = "Dimensi Data Sebelum Reshaping dan Merging",
+    subtitle = "Data awal masih berbentuk wide dan belum melalui penggabungan tabel",
+    x = "Tahap pengolahan",
+    y = "Jumlah",
+    fill = "Ukuran data"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", color = warna_navy),
+    plot.subtitle = element_text(color = warna_orange),
+    axis.title = element_text(color = warna_navy),
+    axis.text = element_text(color = warna_navy),
+    legend.title = element_text(face = "bold", color = warna_navy),
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = warna_putih),
+    plot.background = element_rect(fill = warna_putih)
+  )
+```
+
+**Evaluasi:** Kelima visualisasi ini merupakan kondisi awal untuk dibaca berdampingan dengan lima grafik pada Bab IX. Perbandingannya berurutan: jumlah kolom awal dengan jumlah kolom pada tiap tahap; belum adanya kolom tambahan dengan daftar kolom baru; variabel yang belum dibentuk dengan kelengkapan variabel setelah dibuat; nilai SMA numerik dengan hasil recoding; serta dimensi data wide awal dengan struktur setelah reshaping dan merging. Untuk poster, pasangan grafik pada bagian 2.4 dan Bab IX dapat ditempatkan dalam satu baris atau satu kolom per topik agar perubahan sebelum dan sesudah terlihat jelas.
+
+# BAB III. DATA CLEANING
+
+## 3.1 Identifikasi Missing Value dan Baris Ringkasan
+
+Pada dataset terdapat baris ringkasan provinsi yang tidak memiliki nomor urut. Baris tersebut harus dibedakan dari observasi kabupaten/kota.
+
+```{r identifikasi}
+data_raw <- data_raw %>%
+  mutate(
+    No = trimws(as.character(No)),
+    Kabupaten_Kota = trimws(as.character(Kabupaten_Kota))
+  )
+
+# Mengidentifikasi baris ringkasan provinsi
+ringkasan_provinsi <- data_raw %>%
+  filter(
+    is.na(No) | No == "",
+    !is.na(Kabupaten_Kota),
+    Kabupaten_Kota != ""
+  )
+
+ringkasan_provinsi
+```
+
+**Evaluasi:**
+
+Baris tanpa nomor urut yang memiliki nama wilayah merupakan baris ringkasan provinsi. Informasi tersebut dipisahkan agar tidak tercampur dengan data kabupaten/kota. Pada data Sumbagsel terdapat `r nrow(ringkasan_provinsi)` baris ringkasan provinsi.
+
+## 3.2 Mengisi Identitas Provinsi
+
+Setiap kabupaten/kota perlu memiliki informasi provinsi agar identitas wilayah menjadi lebih lengkap.
+
+```{r provinsi}
+data_cleaning <- data_raw %>%
+  mutate(
+    No = na_if(No, ""),
+    Provinsi = ifelse(
+      is.na(No),
+      Kabupaten_Kota,
+      NA_character_
+    )
+  ) %>%
+  fill(Provinsi, .direction = "up") %>%
+  filter(
+    !is.na(No),
+    !is.na(Kabupaten_Kota),
+    Kabupaten_Kota != ""
+  )
+
+head(data_cleaning, 10)
+```
+
+**Evaluasi:**
+
+Fungsi `fill()` digunakan dengan arah `up` karena nama provinsi pada sumber data terletak setelah kelompok kabupaten/kota yang bersangkutan.
+
+Dengan demikian, setiap kabupaten/kota memperoleh identitas provinsi yang sesuai. Baris catatan kaki ("Sumber: BPS ...") ikut tersaring karena tidak memiliki nama wilayah pada kolom kedua.
+
+## 3.3 Membersihkan Simbol dan Mengubah Tipe Data
+
+Pada data Sumbagsel terdapat dua simbol nonnumerik, yaitu `NA` (tertulis sebagai teks) dan `–` (tanda pisah panjang).
+
+```{r cleaning}
+data_cleaning <- data_cleaning %>%
+  mutate(
+    No = as.integer(No),
+
+    across(
+      c(Kurang_dari_SD, Tamat_SD_SMP, SMA_ke_atas),
+      ~ na_if(na_if(trimws(.x), "–"), "NA")
+    ),
+
+    Kurang_dari_SD = as.numeric(Kurang_dari_SD),
+    Tamat_SD_SMP = as.numeric(Tamat_SD_SMP),
+    SMA_ke_atas = as.numeric(SMA_ke_atas)
+  )
+
+str(data_cleaning)
+
+head(data_cleaning)
+```
+
+**Evaluasi:**
+
+Simbol `–` dan teks `NA` diubah menjadi `NA` sungguhan karena keduanya bukan nilai numerik.
+
+Selanjutnya, ketiga variabel pendidikan dikonversi menjadi tipe numeric agar dapat digunakan dalam operasi matematika dan analisis statistik.
+
+## 3.4 Pemeriksaan Missing Value
+
+```{r missing}
+missing_data <- colSums(is.na(data_cleaning))
+
+missing_data
+```
+
+```{r persentase-missing}
+persentase_missing <- data.frame(
+  Variabel = names(missing_data),
+  Jumlah_Missing = as.numeric(missing_data),
+  Persentase_Missing =
+    as.numeric(missing_data) / nrow(data_cleaning) * 100
+)
+
+kable(persentase_missing, digits = 2)
+```
+
+```{r daftar-missing}
+# Wilayah yang memiliki nilai hilang
+data_cleaning %>%
+  filter(!complete.cases(Kurang_dari_SD, Tamat_SD_SMP, SMA_ke_atas)) %>%
+  select(Provinsi, Kabupaten_Kota, Kurang_dari_SD, Tamat_SD_SMP, SMA_ke_atas)
+```
+
+**Evaluasi:**
+
+Missing value tidak langsung dihapus atau digantikan dengan nilai rata-rata.
+
+Nilai yang hilang dipertahankan sebagai `NA` pada dataset utama karena sumber data tidak memberikan informasi yang cukup untuk menentukan nilai penggantinya. Seluruh nilai hilang pada data ini terdapat pada variabel `Kurang_dari_SD`.
+
+## 3.5 Pemeriksaan Alternatif: Imputasi Berbasis Kendala (Opsional)
+
+*Bagian ini tambahan khusus data Sumbagsel.* Ketiga kategori pendidikan membentuk komposisi yang berjumlah 100% pada setiap wilayah. Jika hanya satu kategori yang hilang, nilainya dapat ditelusuri dari dua kategori lainnya.
+
+```{r imputasi}
+data_cleaning <- data_cleaning %>%
+  mutate(
+    Imputasi_Kurang_SD = is.na(Kurang_dari_SD) &
+      !is.na(Tamat_SD_SMP) & !is.na(SMA_ke_atas),
+    Kurang_dari_SD_Imputasi = ifelse(
+      Imputasi_Kurang_SD,
+      round(100 - Tamat_SD_SMP - SMA_ke_atas, 2),
+      Kurang_dari_SD
+    )
+  )
+
+data_cleaning %>%
+  filter(Imputasi_Kurang_SD) %>%
+  select(Provinsi, Kabupaten_Kota, Tamat_SD_SMP, SMA_ke_atas, Kurang_dari_SD_Imputasi)
+```
+
+**Evaluasi:**
+
+Nilai hasil penelusuran disimpan pada kolom terpisah (`Kurang_dari_SD_Imputasi`) dan diberi penanda, sedangkan kolom asli tetap mengandung `NA`. Dengan demikian, analisis utama pada bab-bab berikutnya tetap memakai nilai asli dari sumber, sedangkan kolom imputasi dapat dipakai sebagai analisis sensitivitas. Nilai tersebut merupakan turunan, bukan angka resmi BPS. Khusus Kota Sungai Penuh, simbol `–` pada sumber dapat menghasilkan nilai turunan 0,00 berdasarkan identitas komposisi 100% (100 - 47,10 - 52,90). Namun, angka 0,00 tersebut tetap merupakan hasil inferensi matematis, bukan nilai yang dinyatakan secara eksplisit oleh BPS. Karena itu, nilai tersebut hanya disimpan pada kolom imputasi dan tidak menggantikan NA pada variabel sumber.
+
+# BAB IV. PENERAPAN TEKNIK DATA WRANGLING
+
+## 4.1 Menciptakan Variabel Baru (Creating New Variables)
+
+Sesuai Modul 2, penciptaan variabel baru dilakukan menggunakan operasi terhadap variabel yang telah tersedia.
+
+Pada dataset ini dibuat variabel identitas wilayah, nomor urut baru, jenis wilayah, dan total persentase pendidikan.
+
+```{r variabel-baru}
+data_bersih <- data_cleaning %>%
+  mutate(
+    ID_Wilayah = paste(
+      Provinsi,
+      Kabupaten_Kota,
+      sep = " - "
+    ),
+
+    # variabel "new" bernilai 1, 2, 3, ... (sesuai tugas Pertemuan III)
+    ID_Baru = 1:n(),
+
+    Jenis_Wilayah = ifelse(
+      grepl("^Kota ", Kabupaten_Kota),
+      "Kota",
+      "Kabupaten"
+    ),
+
+    Total_Persentase = ifelse(
+      complete.cases(
+        Kurang_dari_SD,
+        Tamat_SD_SMP,
+        SMA_ke_atas
+      ),
+      Kurang_dari_SD +
+        Tamat_SD_SMP +
+        SMA_ke_atas,
+      NA_real_
+    )
+  )
+
+head(data_bersih, 10)
+```
+
+**Evaluasi:**
+
+Variabel `ID_Wilayah` digunakan sebagai identitas gabungan antara provinsi dan kabupaten/kota.
+
+Variabel `ID_Baru` adalah nomor urut 1 sampai n, dan `Jenis_Wilayah` membedakan kota dari kabupaten berdasarkan awalan nama wilayah.
+
+Variabel `Total_Persentase` digunakan untuk memeriksa konsistensi jumlah ketiga kategori pendidikan.
+
+Nilai total hanya dihitung apabila ketiga kategori memiliki nilai lengkap.
+
+## 4.2 Subsetting Data
+
+Subsetting merupakan teknik untuk memilih sebagian observasi maupun variabel sesuai kebutuhan.
+
+### A. Subsetting Kolom
+
+```{r subset-kolom}
+subset_kolom <- data_bersih %>%
+  select(
+    Provinsi,
+    Kabupaten_Kota,
+    Kurang_dari_SD,
+    Tamat_SD_SMP,
+    SMA_ke_atas
+  )
+
+head(subset_kolom)
+```
+
+### B. Subsetting Baris
+
+```{r subset-baris}
+subset_lampung <- data_bersih %>%
+  filter(Provinsi == "Lampung")
+
+head(subset_lampung)
+```
+
+### C. Subsetting Berdasarkan Kondisi
+
+```{r subset-kondisi}
+subset_sma_tinggi <- data_bersih %>%
+  filter(
+    !is.na(SMA_ke_atas),
+    SMA_ke_atas >= 40
+  )
+
+head(subset_sma_tinggi)
+```
+
+### D. Subsetting dengan Vektor Logical (Gaya Pertemuan III)
+
+Pada materi Pertemuan III, subsetting dilakukan dengan membuat vektor logical menggunakan operator `&`, `|`, dan `!`, lalu dipakai sebagai indeks baris.
+
+```{r subset-logical}
+# Kota dengan SMA ke atas > 40, atau kabupaten dengan Kurang_dari_SD > 30 (bukan NA)
+indeks_kompleks <- (data_bersih$Jenis_Wilayah == "Kota" &
+                      !is.na(data_bersih$SMA_ke_atas) &
+                      data_bersih$SMA_ke_atas > 40) |
+  (data_bersih$Jenis_Wilayah == "Kabupaten" &
+     !is.na(data_bersih$Kurang_dari_SD) &
+     data_bersih$Kurang_dari_SD > 30)
+
+subset_kompleks <- data_bersih[indeks_kompleks, ]
+
+head(subset_kompleks[, c("Provinsi", "Kabupaten_Kota", "Kurang_dari_SD", "SMA_ke_atas")], 10)
+
+# Fungsi bantu lain: %in% dan duplicated
+subset_provinsi <- data_bersih[data_bersih$Provinsi %in% c("Jambi", "Bengkulu"), ]
+nrow(subset_provinsi)
+sum(duplicated(data_bersih$ID_Wilayah))
+```
+
+**Evaluasi:**
+
+Subsetting kolom digunakan untuk memilih variabel yang relevan, sedangkan subsetting baris digunakan untuk mengambil observasi berdasarkan kondisi tertentu.
+
+Dalam contoh ini, dilakukan pemilihan wilayah Lampung, wilayah dengan persentase pendidikan SMA ke atas minimal 40%, serta kombinasi kondisi dengan vektor logical. Penambahan `!is.na()` diperlukan agar nilai `NA` tidak menghasilkan baris kosong pada hasil subsetting.
+
+## 4.3 Sorting Data
+
+Sorting digunakan untuk mengurutkan observasi secara ascending maupun descending.
+
+Pada materi Pertemuan III, pengurutan dapat dilakukan menggunakan fungsi `order()`.
+
+### A. Sorting Ascending
+
+```{r sorting-ascending}
+indeks_urut <- order(
+  data_bersih$Provinsi,
+  data_bersih$Kabupaten_Kota
+)
+
+data_ascending <- data_bersih[indeks_urut, ]
+
+head(data_ascending)
+```
+
+### B. Sorting Descending
+
+```{r sorting-descending}
+data_descending <- data_bersih[
+  order(
+    data_bersih$SMA_ke_atas,
+    decreasing = TRUE,
+    na.last = TRUE
+  ),
+]
+
+head(data_descending)
+```
+
+### C. Sorting dengan Kunci Bersyarat (Latihan Pertemuan III)
+
+Mengikuti latihan sorting pada materi, urutan dibuat dengan kunci yang berbeda untuk setiap kelompok: kota diurutkan berdasarkan `SMA_ke_atas`, sedangkan kabupaten diurutkan berdasarkan `Kurang_dari_SD`.
+
+```{r sorting-bersyarat}
+kunci <- ifelse(
+  data_bersih$Jenis_Wilayah == "Kota",
+  data_bersih$SMA_ke_atas,
+  data_bersih$Kurang_dari_SD
+)
+
+data_bersyarat <- data_bersih[order(data_bersih$Jenis_Wilayah, kunci), ]
+
+head(data_bersyarat[, c("Jenis_Wilayah", "Kabupaten_Kota", "Kurang_dari_SD", "SMA_ke_atas")])
+```
+
+**Evaluasi:**
+
+Sorting ascending mengurutkan wilayah berdasarkan nama provinsi dan kabupaten/kota.
+
+Sorting descending mengurutkan wilayah berdasarkan persentase pendidikan SMA ke atas dari nilai tertinggi menuju terendah.
+
+Catatan: dataset ini tidak memiliki variabel Race seperti contoh tugas dalam Pertemuan III. Oleh sebab itu, pengurutan disesuaikan dengan variabel wilayah dan pendidikan yang tersedia.
+
+## 4.4 Recoding Data
+
+Recoding merupakan proses mengubah nilai suatu variabel menjadi kategori atau kode tertentu.
+
+Dalam pengolahan ini, variabel persentase SMA ke atas dikelompokkan menjadi tiga kategori.
+
+Kriteria yang digunakan:
+
+-   Kurang dari 25%: Rendah.
+-   25% sampai kurang dari 40%: Sedang.
+-   40% ke atas: Tinggi.
+
+```{r recoding}
+data_bersih <- data_bersih %>%
+  mutate(
+    Kategori_SMA = case_when(
+      is.na(SMA_ke_atas) ~ NA_character_,
+      SMA_ke_atas < 25 ~ "Rendah",
+      SMA_ke_atas < 40 ~ "Sedang",
+      SMA_ke_atas >= 40 ~ "Tinggi"
+    )
+  )
+
+head(
+  data_bersih %>%
+    select(
+      Kabupaten_Kota,
+      SMA_ke_atas,
+      Kategori_SMA
+    )
+)
+```
+
+### Mengubah Kategori Menjadi Kode Angka
+
+```{r recoding-kode}
+data_bersih <- data_bersih %>%
+  mutate(
+    Kode_Kategori = case_when(
+      Kategori_SMA == "Rendah" ~ 1,
+      Kategori_SMA == "Sedang" ~ 2,
+      Kategori_SMA == "Tinggi" ~ 3,
+      TRUE ~ NA_real_
+    )
+  )
+
+head(data_bersih)
+```
+
+### Recoding dengan `recode()` (paket `car`) dan `cut()` (Gaya Pertemuan III)
+
+```{r recoding-car, eval=requireNamespace("car", quietly = TRUE)}
+# recode() dari paket car, dipanggil dengan car:: agar tidak bentrok dengan dplyr
+data_bersih$Kode_Jenis <- car::recode(
+  data_bersih$Jenis_Wilayah,
+  "'Kota'=1; 'Kabupaten'=0"
+)
+
+# cut() dengan breaks, sama dengan jawaban latihan Recoding di materi
+Kategori_cut <- cut(
+  data_bersih$SMA_ke_atas,
+  breaks = c(-Inf, 25, 40, Inf),
+  right = FALSE,
+  labels = c("Rendah", "Sedang", "Tinggi")
+)
+
+table(data_bersih$Jenis_Wilayah, data_bersih$Kode_Jenis)
+# hasil cut() harus sama dengan hasil case_when()
+all(as.character(Kategori_cut) == data_bersih$Kategori_SMA, na.rm = TRUE)
+```
+
+### Mengubah Variabel Menjadi Faktor
+
+```{r faktor}
+data_bersih <- data_bersih %>%
+  mutate(
+    Provinsi = as.factor(Provinsi),
+
+    Jenis_Wilayah = as.factor(Jenis_Wilayah),
+
+    Kategori_SMA = factor(
+      Kategori_SMA,
+      levels = c(
+        "Rendah",
+        "Sedang",
+        "Tinggi"
+      ),
+      ordered = TRUE
+    )
+  )
+
+str(data_bersih)
+```
+
+**Evaluasi:**
+
+Recoding menghasilkan variabel kategorikal yang lebih mudah digunakan untuk pengelompokan.
+
+Penggunaan factor memungkinkan R mengenali kategori pendidikan sebagai variabel kategorikal yang memiliki urutan.
+
+Batas kategori pada penelitian ini merupakan kriteria analitis yang dibuat untuk keperluan tugas, bukan klasifikasi resmi BPS.
+
+## 4.5 Merging Data
+
+Merging merupakan teknik untuk menggabungkan dua tabel berdasarkan suatu variabel kunci.
+
+### A. Merging Dua Tabel dari Dataset yang Sama
+
+Pada tahap ini, dataset dibagi menjadi dua tabel berdasarkan kelompok pendidikan, kemudian digabungkan kembali menggunakan `ID_Wilayah`.
+
+```{r merging}
+# Tabel pendidikan dasar
+data_dasar <- data_bersih %>%
+  select(
+    ID_Wilayah,
+    Provinsi,
+    Kabupaten_Kota,
+    Kurang_dari_SD,
+    Tamat_SD_SMP
+  )
+
+# Tabel pendidikan lanjutan
+data_lanjut <- data_bersih %>%
+  select(
+    ID_Wilayah,
+    SMA_ke_atas,
+    Kategori_SMA
+  )
+
+# Proses penggabungan
+data_gabungan <- merge(
+  data_dasar,
+  data_lanjut,
+  by = "ID_Wilayah",
+  all.x = TRUE
+)
+
+head(data_gabungan)
+
+# Validasi kunci dan jumlah baris setelah penggabungan
+cat("\\nJumlah baris data awal :", nrow(data_bersih))
+cat("\\nJumlah baris hasil merge:", nrow(data_gabungan))
+cat("\\nDuplikasi ID hasil merge:", sum(duplicated(data_gabungan$ID_Wilayah)))
+cat("\\nID data awal yang tidak ditemukan:",
+    sum(!(data_bersih$ID_Wilayah %in% data_gabungan$ID_Wilayah)))
+cat("\\nID hasil merge yang tidak ada di data awal:",
+    sum(!(data_gabungan$ID_Wilayah %in% data_bersih$ID_Wilayah)))
+```
+
+### Evaluasi Hasil Merging
+
+```{r evaluasi-merging}
+cat(
+  "Jumlah baris sebelum merging:",
+  nrow(data_bersih)
+)
+
+cat(
+  "\nJumlah baris setelah merging:",
+  nrow(data_gabungan)
+)
+
+cat(
+  "\nJumlah ID wilayah duplikat:",
+  sum(duplicated(data_gabungan$ID_Wilayah))
+)
+```
+
+### B. Merging dengan Tabel Ringkasan Provinsi
+
+*Bagian ini tambahan khusus data Sumbagsel.* Baris ringkasan provinsi yang dipisahkan pada Bab 3.1 merupakan tabel kedua yang dapat digabungkan kembali menggunakan kunci `Provinsi`. Penulisan `by.x`, `by.y`, dan `all = TRUE` mengikuti contoh materi Pertemuan III.
+
+```{r merging-provinsi}
+data_provinsi <- ringkasan_provinsi %>%
+  transmute(
+    Provinsi_Nama = Kabupaten_Kota,
+    Prov_Kurang_SD = as.numeric(na_if(na_if(trimws(Kurang_dari_SD), "–"), "NA")),
+    Prov_Tamat_SD_SMP = as.numeric(na_if(na_if(trimws(Tamat_SD_SMP), "–"), "NA")),
+    Prov_SMA_ke_atas = as.numeric(na_if(na_if(trimws(SMA_ke_atas), "–"), "NA"))
+  )
+
+data_bersih$Provinsi <- as.character(data_bersih$Provinsi)
+
+data_merge_prov <- merge(
+  data_bersih,
+  data_provinsi,
+  by.x = "Provinsi",
+  by.y = "Provinsi_Nama",
+  all = TRUE
+)
+
+data_merge_prov$Selisih_SMA_vs_Provinsi <-
+  round(data_merge_prov$SMA_ke_atas - data_merge_prov$Prov_SMA_ke_atas, 2)
+
+head(data_merge_prov[, c("Provinsi", "Kabupaten_Kota", "SMA_ke_atas",
+                         "Prov_SMA_ke_atas", "Selisih_SMA_vs_Provinsi")])
+
+cat("Baris data kabupaten/kota :", nrow(data_bersih))
+cat("\nBaris hasil merge         :", nrow(data_merge_prov))
+cat("\nBaris tanpa pasangan      :", sum(is.na(data_merge_prov$ID_Wilayah)))
+
+data_bersih$Provinsi <- as.factor(data_bersih$Provinsi)
+```
+
+**Evaluasi:**
+
+Merging berhasil menggabungkan dua tabel berdasarkan ID wilayah.
+
+Karena kedua tabel pada bagian A berasal dari dataset yang sama, jumlah observasi sebelum dan sesudah penggabungan seharusnya tetap sama. Proses ini merupakan demonstrasi teknik merging, bukan penggabungan dua sumber data independen.
+
+Pada bagian B, tabel ringkasan provinsi digunakan sebagai pembanding tingkat provinsi bagi setiap kabupaten/kota. Karena satu provinsi berpasangan dengan beberapa kabupaten/kota, penggabungan menghasilkan pengulangan nilai ringkasan provinsi pada setiap wilayah di provinsi yang sama. Opsi `all = TRUE` dipakai untuk menampilkan seluruh baris dari kedua tabel, termasuk kunci yang tidak berpasangan. Kecocokan kunci harus dipastikan dari hasil pemeriksaan jumlah baris tanpa pasangan, bukan diasumsikan.
+
+## 4.6 Reshaping Data
+
+Reshaping merupakan teknik untuk mengubah struktur dataset dari format wide menjadi long atau sebaliknya.
+
+### A. Wide to Long
+
+```{r wide-long}
+data_long <- data_bersih %>%
+  pivot_longer(
+    cols = c(
+      Kurang_dari_SD,
+      Tamat_SD_SMP,
+      SMA_ke_atas
+    ),
+
+    names_to = "Kategori_Pendidikan",
+
+    values_to = "Persentase"
+  )
+
+head(data_long, 10)
+```
+
+### B. Long to Wide
+
+```{r long-wide}
+data_wide <- data_long %>%
+  pivot_wider(
+    names_from = Kategori_Pendidikan,
+    values_from = Persentase
+  )
+
+head(data_wide, 10)
+```
+
+### C. Reshaping dengan Fungsi `reshape()` (Gaya Pertemuan III)
+
+```{r reshape-base}
+data_wide_dasar <- as.data.frame(
+  data_bersih[, c("ID_Wilayah", "Provinsi", "Kurang_dari_SD", "Tamat_SD_SMP", "SMA_ke_atas")]
+)
+
+# wide -> long
+long_dasar <- reshape(
+  data_wide_dasar,
+  varying = c("Kurang_dari_SD", "Tamat_SD_SMP", "SMA_ke_atas"),
+  v.names = "Persentase",
+  timevar = "Kategori",
+  times = c("Kurang_dari_SD", "Tamat_SD_SMP", "SMA_ke_atas"),
+  idvar = "ID_Wilayah",
+  direction = "long"
+)
+
+head(long_dasar)
+dim(long_dasar)
+
+# long -> wide (dikembalikan ke bentuk awal)
+wide_kembali <- reshape(long_dasar, direction = "wide",
+                        idvar = "ID_Wilayah", timevar = "Kategori",
+                        v.names = "Persentase")
+dim(wide_kembali)
+```
+
+**Evaluasi:**
+
+Format wide menampilkan setiap kategori pendidikan dalam kolom yang berbeda.
+
+Format long mengubah kategori pendidikan menjadi satu variabel dan menyimpan nilai persentase pada satu kolom.
+
+Perubahan ini membantu menyesuaikan struktur data dengan kebutuhan analisis dan visualisasi. Jumlah baris format long adalah tiga kali jumlah wilayah (`r nrow(data_long)` baris), dan format wide kembali ke `r nrow(wide_kembali)` baris sehingga tidak ada observasi yang hilang.
+
+# BAB V. BUKTI TRANSFORMASI DATA SEBELUM DAN SESUDAH WRANGLING
+
+Bagian ini memperlihatkan bukti perubahan yang dihasilkan oleh teknik Data Wrangling. Perbandingan tidak hanya menggunakan visualisasi, tetapi juga struktur data, tipe variabel, variabel baru, hasil subsetting, recoding, merging, dan reshaping. Nilai numerik yang valid tidak harus berubah; keberhasilan wrangling dinilai dari ketepatan struktur, konsistensi, dan kesesuaian data dengan kebutuhan analisis.
+
+## 5.1 Perbandingan Struktur Data
+
+```{r bukti-struktur}
+perbandingan_struktur <- data.frame(
+  Kondisi = c("Sebelum wrangling (hasil import)", "Sesudah cleaning"),
+  Jumlah_Baris = c(nrow(data_raw_awal), nrow(data_cleaning)),
+  Jumlah_Kolom = c(ncol(data_raw_awal), ncol(data_cleaning))
+)
+
+knitr::kable(
+  perbandingan_struktur,
+  caption = "Perbandingan Struktur Data Sebelum dan Sesudah Cleaning"
+)
+```
+
+**Evaluasi:** Perubahan jumlah baris menunjukkan dampak pemisahan baris ringkasan, baris pemisah, dan baris yang bukan observasi kabupaten/kota. Jumlah kolom dapat tetap sama pada tahap cleaning karena tahap ini terutama memperbaiki isi dan tipe variabel.
+
+## 5.2 Perbandingan Tipe Data
+
+```{r bukti-tipe-data}
+variabel_numerik <- c(
+  "Kurang_dari_SD",
+  "Tamat_SD_SMP",
+  "SMA_ke_atas"
+)
+
+perbandingan_tipe <- data.frame(
+  Variabel = variabel_numerik,
+  Sebelum = vapply(data_raw_awal[variabel_numerik], function(x) paste(class(x), collapse = "/"), character(1)),
+  Sesudah = vapply(data_cleaning[variabel_numerik], function(x) paste(class(x), collapse = "/"), character(1))
+)
+
+knitr::kable(
+  perbandingan_tipe,
+  caption = "Perbandingan Tipe Data Variabel Pendidikan"
+)
+```
+
+**Evaluasi:** Tabel ini memperlihatkan perubahan tipe data variabel pendidikan dari teks/character menjadi numeric sehingga dapat dihitung dan dianalisis secara statistik.
+
+## 5.3 Bukti Creating New Variables
+
+```{r bukti-variabel-baru}
+bukti_variabel_baru <- data_bersih %>%
+  select(
+    Provinsi,
+    Kabupaten_Kota,
+    ID_Wilayah,
+    ID_Baru,
+    Jenis_Wilayah,
+    Total_Persentase
+  ) %>%
+  head(10)
+
+knitr::kable(
+  bukti_variabel_baru,
+  digits = 2,
+  caption = "Contoh Hasil Pembentukan Variabel Baru"
+)
+```
+
+**Evaluasi:** Tabel memperlihatkan variabel identitas gabungan, nomor urut baru, jenis wilayah, dan total persentase yang dibentuk dari variabel sumber. Nilai total menjadi NA apabila salah satu kategori pendidikan tidak tersedia.
+
+## 5.4 Bukti Subsetting dan Sorting
+
+```{r bukti-subsetting-sorting}
+ringkasan_subset <- data.frame(
+  Tahapan = c(
+    "Data hasil cleaning",
+    "Subset Provinsi Lampung",
+    "Subset SMA ke atas minimal 40%"
+  ),
+  Jumlah_Observasi = c(
+    nrow(data_bersih),
+    nrow(subset_lampung),
+    nrow(subset_sma_tinggi)
+  )
+)
+
+knitr::kable(
+  ringkasan_subset,
+  caption = "Jumlah Observasi pada Hasil Subsetting"
+)
+
+knitr::kable(
+  data_descending %>%
+    select(Provinsi, Kabupaten_Kota, SMA_ke_atas) %>%
+    head(10),
+  digits = 2,
+  caption = "Contoh 10 Wilayah Setelah Sorting Descending SMA ke Atas"
+)
+```
+
+**Evaluasi:** Jumlah observasi memperlihatkan dampak pemilihan baris berdasarkan kriteria. Tabel sorting memperlihatkan bahwa wilayah telah diurutkan dari persentase SMA ke atas tertinggi. Subsetting dan sorting tidak mengubah nilai sumber, tetapi menghasilkan susunan data yang sesuai dengan tujuan analisis.
+
+## 5.5 Bukti Recoding
+
+```{r bukti-recoding}
+hasil_recoding <- data_bersih %>%
+  count(Kategori_SMA, .drop = FALSE, name = "Jumlah_Wilayah") %>%
+  mutate(
+    Persentase_Wilayah = round(
+      Jumlah_Wilayah / sum(Jumlah_Wilayah) * 100,
+      2
+    )
+  )
+
+knitr::kable(
+  hasil_recoding,
+  digits = 2,
+  caption = "Distribusi Wilayah Berdasarkan Hasil Recoding"
+)
+
+knitr::kable(
+  data_bersih %>%
+    select(Kabupaten_Kota, SMA_ke_atas, Kategori_SMA, Kode_Kategori) %>%
+    head(10),
+  digits = 2,
+  caption = "Contoh Perubahan Nilai Persentase Menjadi Kategori dan Kode"
+)
+```
+
+**Evaluasi:** Tabel menunjukkan hubungan antara nilai persentase awal, kategori hasil recoding, dan kode angka. Kategori NA tetap dipertahankan apabila nilai SMA ke atas tidak tersedia.
+
+## 5.6 Bukti Merging
+
+```{r bukti-merging}
+ringkasan_merging <- data.frame(
+  Indikator = c(
+    "Jumlah baris tabel sebelum merging",
+    "Jumlah baris hasil merging",
+    "Jumlah ID wilayah duplikat setelah merging",
+    "Jumlah ID awal yang tidak ditemukan pada hasil"
+  ),
+  Nilai = c(
+    nrow(data_bersih),
+    nrow(data_gabungan),
+    sum(duplicated(data_gabungan$ID_Wilayah)),
+    sum(!(data_bersih$ID_Wilayah %in% data_gabungan$ID_Wilayah))
+  )
+)
+
+knitr::kable(
+  ringkasan_merging,
+  caption = "Validasi Hasil Merging Dua Tabel"
+)
+
+knitr::kable(
+  data_gabungan %>%
+    select(Provinsi, Kabupaten_Kota, Kurang_dari_SD, Tamat_SD_SMP, SMA_ke_atas) %>%
+    head(10),
+  digits = 2,
+  caption = "Contoh Hasil Penggabungan Tabel"
+)
+```
+
+**Evaluasi:** Validasi memperlihatkan apakah penggabungan mempertahankan jumlah observasi dan keunikan kunci. Karena kedua tabel pada contoh ini berasal dari dataset yang sama dan dibagi berdasarkan ID_Wilayah, hasil yang diharapkan adalah jumlah baris tetap sama dan tidak terdapat ID duplikat.
+
+## 5.7 Bukti Reshaping
+
+```{r bukti-reshaping}
+perbandingan_reshape <- data.frame(
+  Format_Data = c(
+    "Wide awal",
+    "Long",
+    "Wide kembali"
+  ),
+  Jumlah_Baris = c(
+    nrow(data_bersih),
+    nrow(data_long),
+    nrow(data_wide)
+  ),
+  Jumlah_Kolom = c(
+    ncol(data_bersih),
+    ncol(data_long),
+    ncol(data_wide)
+  )
+)
+
+knitr::kable(
+  perbandingan_reshape,
+  caption = "Perbandingan Dimensi Data pada Proses Reshaping"
+)
+```
+
+**Evaluasi:** Format long menambah jumlah baris karena tiga kategori pendidikan disusun ke dalam satu kolom kategori dan satu kolom nilai. Ketika dikembalikan ke format wide, kategori pendidikan kembali menjadi kolom. Perubahan ini merupakan perubahan bentuk penyajian data, bukan penambahan observasi wilayah.
+
+------------------------------------------------------------------------
+
+# BAB VI. EVALUASI KUALITAS DATA
+
+## 6.1 Pemeriksaan Jumlah Observasi
+
+```{r jumlah-observasi}
+cat("Jumlah observasi:", nrow(data_bersih))
+
+cat(
+  "\nJumlah provinsi:",
+  n_distinct(data_bersih$Provinsi)
+)
+
+cat(
+  "\nJumlah variabel:",
+  ncol(data_bersih)
+)
+```
+
+## 6.2 Pemeriksaan Duplikasi
+
+```{r duplikasi}
+jumlah_duplikat <- sum(
+  duplicated(
+    data_bersih[
+      c("Provinsi", "Kabupaten_Kota")
+    ]
+  )
+)
+
+jumlah_duplikat
+```
+
+## 6.3 Pemeriksaan Total Persentase
+
+Ketiga kategori pendidikan merupakan kelompok yang membentuk keseluruhan persentase pada setiap wilayah.
+
+Oleh sebab itu, totalnya diharapkan mendekati 100%.
+
+```{r validasi-persentase}
+validasi <- data_bersih %>%
+  filter(!is.na(Total_Persentase)) %>%
+  summarise(
+    Total_Minimum = min(Total_Persentase),
+    Total_Maksimum = max(Total_Persentase),
+
+    Jumlah_Tidak_Sesuai = sum(
+      abs(Total_Persentase - 100) > 0.02
+    )
+  )
+
+kable(validasi, digits = 3)
+```
+
+## 6.4 Rekapitulasi Missing Value
+
+```{r rekap-missing}
+rekap_missing <- data.frame(
+  Variabel = names(data_bersih),
+  Missing = colSums(is.na(data_bersih))
+)
+
+kable(rekap_missing)
+```
+
+## 6.5 Evaluasi Akhir
+
+```{r evaluasi-akhir}
+evaluasi <- data.frame(
+  Indikator = c(
+    "Jumlah observasi",
+    "Jumlah provinsi",
+    "Duplikasi wilayah",
+    "Missing Kurang dari SD",
+    "Missing Tamat SD/SMP",
+    "Missing SMA ke atas",
+    "Observasi lengkap"
+  ),
+
+  Hasil = c(
+    nrow(data_bersih),
+    n_distinct(data_bersih$Provinsi),
+    jumlah_duplikat,
+    sum(is.na(data_bersih$Kurang_dari_SD)),
+    sum(is.na(data_bersih$Tamat_SD_SMP)),
+    sum(is.na(data_bersih$SMA_ke_atas)),
+    sum(complete.cases(
+      data_bersih[
+        c(
+          "Kurang_dari_SD",
+          "Tamat_SD_SMP",
+          "SMA_ke_atas"
+        )
+      ]
+    ))
+  )
+)
+
+kable(evaluasi)
+```
+
+**Interpretasi:**
+
+Berdasarkan pemeriksaan kualitas data, dataset memiliki `r nrow(data_bersih)` observasi kabupaten/kota yang berasal dari `r n_distinct(data_bersih$Provinsi)` provinsi di Sumatera Bagian Selatan.
+
+Ditemukan `r sum(is.na(data_bersih$Kurang_dari_SD))` nilai yang hilang pada variabel pendidikan kurang dari SD. Sementara itu, variabel tamat SD/SMP (`r sum(is.na(data_bersih$Tamat_SD_SMP))` missing) dan SMA ke atas (`r sum(is.na(data_bersih$SMA_ke_atas))` missing) tidak memiliki missing value.
+
+Pemeriksaan duplikasi dilakukan berdasarkan kombinasi provinsi dan kabupaten/kota, dengan hasil `r jumlah_duplikat` duplikat.
+
+Validasi total persentase menunjukkan bahwa ketiga kategori pendidikan memiliki jumlah yang mendekati 100% pada `r sum(!is.na(data_bersih$Total_Persentase))` observasi yang lengkap (selisih terbesar `r fmt(max(abs(data_bersih$Total_Persentase - 100), na.rm = TRUE))` poin). Perbedaan kecil dapat disebabkan oleh pembulatan angka pada sumber data.
+
+# BAB VII. PENYIMPANAN HASIL DATA WRANGLING
+
+Setelah seluruh proses selesai, dataset hasil pengolahan disimpan dalam beberapa format.
+
+```{r penyimpanan}
+# Menyimpan data bersih
+write.csv(
+  data_bersih,
+  "Data_Bersih_Teknik_Wrangling.csv",
+  row.names = FALSE,
+  na = ""
+)
+
+# Menyimpan format long
+write.csv(
+  data_long,
+  "Data_Long_Teknik_Wrangling.csv",
+  row.names = FALSE,
+  na = ""
+)
+
+# Menyimpan hasil merging
+write.csv(
+  data_gabungan,
+  "Data_Gabungan_Teknik_Wrangling.csv",
+  row.names = FALSE,
+  na = ""
+)
+```
+
+**Evaluasi:**
+
+Penyimpanan dilakukan agar hasil pengolahan dapat digunakan kembali untuk analisis statistik maupun visualisasi pada tahap selanjutnya.
+
+# BAB VIII. ANALISIS STATISTIK DESKRIPTIF
+
+```{r statistik-deskriptif}
+# Memilih variabel pendidikan
+variabel_pendidikan <- data_bersih %>%
+  select(
+    Kurang_dari_SD,
+    Tamat_SD_SMP,
+    SMA_ke_atas
+  )
+
+# Fungsi untuk menghitung modus
+hitung_modus <- function(x) {
+  x <- x[!is.na(x)]
+  frekuensi <- table(x)
+  modus <- names(frekuensi)[frekuensi == max(frekuensi)]
+  paste(modus, collapse = ", ")
+}
+
+# Menghitung statistik deskriptif
+statistik_deskriptif <- data.frame(
+  Variabel = names(variabel_pendidikan),
+
+  Jumlah_Valid = sapply(
+    variabel_pendidikan, function(x) sum(!is.na(x))
+  ),
+
+  Mean = sapply(
+    variabel_pendidikan, mean, na.rm = TRUE
+  ),
+
+  Median = sapply(
+    variabel_pendidikan, median, na.rm = TRUE
+  ),
+
+  Modus = sapply(
+    variabel_pendidikan, hitung_modus
+  ),
+
+  Standar_Deviasi = sapply(
+    variabel_pendidikan, sd, na.rm = TRUE
+  ),
+
+  Minimum = sapply(
+    variabel_pendidikan, min, na.rm = TRUE
+  ),
+
+  Q1 = sapply(
+    variabel_pendidikan, quantile,
+    probs = 0.25, na.rm = TRUE
+  ),
+
+  Q3 = sapply(
+    variabel_pendidikan, quantile,
+    probs = 0.75, na.rm = TRUE
+  ),
+
+  Maksimum = sapply(
+    variabel_pendidikan, max, na.rm = TRUE
+  )
+)
+
+# Pembulatan angka
+statistik_deskriptif[-c(1, 2, 5)] <-
+  lapply(
+    statistik_deskriptif[-c(1, 2, 5)],
+    round, 2
+  )
+
+# Menampilkan tabel
+kable(
+  statistik_deskriptif,
+  row.names = FALSE,
+  caption = "Statistik Deskriptif Pendidikan Penduduk Miskin"
+)
+```
+
+```{r objek-deskriptif, include=FALSE}
+sd_tab <- statistik_deskriptif
+idx_sd_max <- which.max(sd_tab$Standar_Deviasi)
+idx_mean_max <- which.max(sd_tab$Mean)
+```
+
+1.  **Kurang dari SD:** rata-rata sebesar `r fmt(sd_tab$Mean[1])`%, dengan standar deviasi `r fmt(sd_tab$Standar_Deviasi[1])` berdasarkan `r sd_tab$Jumlah_Valid[1]` wilayah yang memiliki data. Ini menunjukkan adanya variasi persentase antarwilayah.
+
+2.  **Tamat SD/SMP:** rata-rata sebesar `r fmt(sd_tab$Mean[2])`%. Kategori dengan rata-rata tertinggi adalah **`r sd_tab$Variabel[idx_mean_max]`**, artinya kategori ini merupakan komposisi terbesar dalam data penduduk miskin yang diamati.
+
+3.  **SMA ke atas:** memiliki rata-rata `r fmt(sd_tab$Mean[3])`% dan standar deviasi `r fmt(sd_tab$Standar_Deviasi[3])`. Standar deviasi tertinggi dimiliki oleh **`r sd_tab$Variabel[idx_sd_max]`**, yang menunjukkan penyebaran paling besar di antara ketiga variabel.
+
+# BAB IX. VISUALISASI DAMPAK DATA WRANGLING
+
+Bagian ini menampilkan perubahan struktur dan variabel setelah proses Data Wrangling. Palet warna mengikuti visualisasi pada bab ini, yaitu navy (`#142D4E`), orange (`#F28C28`), orange muda (`#F6C77A`), dan putih (`#FFFFFF`). Perubahan jumlah kolom tidak selalu berarti kualitas data meningkat dengan sendirinya; setiap kolom baru ditampilkan bersama fungsi dan tahap pembentukannya.
+
+## 9.1 Perubahan jumlah kolom dari data awal hingga hasil wrangling
+
+```{r viz-jumlah-kolom-wrangling}
+tahap_kolom <- data.frame(
+  Tahap = factor(
+    c("Data awal (import)", "Setelah cleaning", "Setelah teknik wrangling"),
+    levels = c("Data awal (import)", "Setelah cleaning", "Setelah teknik wrangling")
+  ),
+  Jumlah_Kolom = c(
+    ncol(data_raw_awal),
+    ncol(data_cleaning),
+    ncol(data_bersih)
+  )
+)
+
+ggplot(tahap_kolom, aes(x = Tahap, y = Jumlah_Kolom, fill = Tahap)) +
+  geom_col(width = 0.65, color = "#142D4E") +
+  geom_text(
+    aes(label = Jumlah_Kolom),
+    vjust = -0.5,
+    color = "#142D4E",
+    fontface = "bold",
+    size = 4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Data awal (import)" = "#142D4E",
+      "Setelah cleaning" = "#F28C28",
+      "Setelah teknik wrangling" = "#F6C77A"
+    )
+  ) +
+  expand_limits(y = max(tahap_kolom$Jumlah_Kolom) * 1.15) +
+  labs(
+    title = "Perubahan Jumlah Kolom pada Setiap Tahap Pengolahan",
+    subtitle = "Perbandingan data import, hasil cleaning, dan hasil teknik wrangling",
+    x = "Tahapan Pengolahan",
+    y = "Jumlah Kolom"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", color = "#142D4E"),
+    plot.subtitle = element_text(color = "#F28C28"),
+    axis.title = element_text(color = "#142D4E"),
+    axis.text = element_text(color = "#142D4E"),
+    axis.text.x = element_text(angle = 15, hjust = 1),
+    legend.position = "none",
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = "#FFFFFF"),
+    plot.background = element_rect(fill = "#FFFFFF")
+  )
+```
+
+```{r objek-jumlah-kolom, include=FALSE}
+jumlah_kolom_awal <- ncol(data_raw_awal)
+jumlah_kolom_clean <- ncol(data_cleaning)
+jumlah_kolom_wrangle <- ncol(data_bersih)
+```
+
+**Interpretasi:** Grafik menunjukkan perubahan jumlah kolom dari data hasil import hingga data hasil wrangling. Perubahan antara data awal dan hasil cleaning dapat berasal dari penambahan kolom identitas provinsi maupun kolom pendukung imputasi. Penambahan berikutnya berasal dari pembentukan variabel baru dan recoding. Jumlah kolom merupakan indikator perubahan struktur, sedangkan kegunaan setiap variabel dijelaskan pada visualisasi berikutnya.
+
+## 9.2 Visualisasi kolom baru yang dihasilkan selama wrangling
+
+Grafik berikut mengidentifikasi nama kolom yang tidak terdapat pada data hasil import, tetapi tersedia pada `data_bersih`. Dengan demikian, visualisasi menampilkan kolom tambahan yang benar-benar ada pada objek data, bukan mengasumsikan seluruh variabel opsional selalu terbentuk.
+
+```{r viz-daftar-kolom-baru}
+kolom_awal <- names(data_raw_awal)
+kolom_akhir <- names(data_bersih)
+kolom_baru <- setdiff(kolom_akhir, kolom_awal)
+
+# Mengelompokkan kolom baru berdasarkan fungsi/tahap pembentukannya
+kelompok_kolom <- function(nama) {
+  dplyr::case_when(
+    nama %in% c("Provinsi") ~ "Identitas wilayah",
+    nama %in% c("Imputasi_Kurang_SD", "Kurang_dari_SD_Imputasi") ~ "Kolom pendukung imputasi",
+    nama %in% c("ID_Wilayah", "ID_Baru", "Jenis_Wilayah", "Total_Persentase") ~ "Creating new variables",
+    nama %in% c("Kategori_SMA", "Kode_Kategori", "Kode_Jenis") ~ "Recoding",
+    TRUE ~ "Kolom tambahan lainnya"
+  )
+}
+
+daftar_kolom_baru <- data.frame(
+  Variabel_Baru = kolom_baru,
+  Kelompok = vapply(kolom_baru, kelompok_kolom, character(1)),
+  stringsAsFactors = FALSE
+)
+
+knitr::kable(
+  daftar_kolom_baru,
+  caption = "Daftar Kolom yang Ditambahkan Dibandingkan Data Hasil Import"
+)
+
+if (nrow(daftar_kolom_baru) > 0) {
+  ggplot(
+    daftar_kolom_baru,
+    aes(
+      x = reorder(Variabel_Baru, seq_along(Variabel_Baru)),
+      y = 1,
+      fill = Kelompok
+    )
+  ) +
+    geom_tile(color = "#FFFFFF", width = 0.9, height = 0.7) +
+    geom_text(
+      aes(label = Variabel_Baru),
+      color = "#FFFFFF",
+      fontface = "bold",
+      size = 3.2,
+      angle = 35,
+      hjust = 1
+    ) +
+    scale_fill_manual(
+      values = c(
+        "Identitas wilayah" = "#142D4E",
+        "Kolom pendukung imputasi" = "#F6C77A",
+        "Creating new variables" = "#F28C28",
+        "Recoding" = "#142D4E",
+        "Kolom tambahan lainnya" = "#F6C77A"
+      )
+    ) +
+    scale_y_continuous(NULL, breaks = NULL) +
+    labs(
+      title = "Kolom Baru yang Terbentuk Setelah Wrangling",
+      subtitle = "Warna menunjukkan kelompok fungsi kolom",
+      x = "Nama variabel baru",
+      fill = "Kelompok variabel"
+    ) +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(face = "bold", color = "#142D4E"),
+      plot.subtitle = element_text(color = "#F28C28"),
+      axis.title.x = element_text(color = "#142D4E"),
+      axis.text.x = element_blank(),
+      axis.ticks.x = element_blank(),
+      legend.title = element_text(face = "bold", color = "#142D4E"),
+      legend.text = element_text(color = "#142D4E"),
+      panel.grid = element_blank(),
+      panel.background = element_rect(fill = "#FFFFFF"),
+      plot.background = element_rect(fill = "#FFFFFF")
+    )
+}
+```
+
+**Interpretasi:** Daftar dan visualisasi ini menunjukkan kolom yang ditambahkan dibandingkan data hasil import. Variabel `ID_Wilayah`, `ID_Baru`, `Jenis_Wilayah`, dan `Total_Persentase` merupakan hasil *creating new variables*. Kolom `Kategori_SMA` dan `Kode_Kategori` berasal dari recoding, sedangkan `Provinsi` serta kolom pendukung imputasi merupakan hasil tahapan persiapan/cleaning. Jika `Kode_Jenis` tidak terbentuk karena paket `car` tidak tersedia, kolom tersebut tidak akan muncul pada daftar.
+
+## 9.3 Visualisasi khusus variabel baru dari creating new variables
+
+Empat variabel yang dibuat pada Bab 4.1 ditampilkan berdasarkan jenis informasi yang disimpan. Grafik ini menunjukkan jumlah observasi yang berhasil memiliki nilai pada setiap variabel baru.
+
+```{r viz-creating-new-variables}
+variabel_buatan <- c(
+  "ID_Wilayah",
+  "ID_Baru",
+  "Jenis_Wilayah",
+  "Total_Persentase"
+)
+
+rekap_variabel_baru <- data.frame(
+  Variabel = variabel_buatan,
+  Jumlah_Terisi = vapply(
+    variabel_buatan,
+    function(v) sum(!is.na(data_bersih[[v]])),
+    numeric(1)
+  ),
+  Jumlah_Missing = vapply(
+    variabel_buatan,
+    function(v) sum(is.na(data_bersih[[v]])),
+    numeric(1)
+  )
+)
+
+rekap_variabel_baru_long <- rekap_variabel_baru %>%
+  tidyr::pivot_longer(
+    cols = c(Jumlah_Terisi, Jumlah_Missing),
+    names_to = "Status",
+    values_to = "Jumlah"
+  ) %>%
+  mutate(
+    Status = factor(
+      Status,
+      levels = c("Jumlah_Terisi", "Jumlah_Missing"),
+      labels = c("Terisi", "Missing")
+    )
+  )
+
+ggplot(
+  rekap_variabel_baru_long,
+  aes(x = Variabel, y = Jumlah, fill = Status)
+) +
+  geom_col(
+    position = "stack",
+    width = 0.65,
+    color = "#FFFFFF"
+  ) +
+  geom_text(
+    aes(label = ifelse(Jumlah > 0, Jumlah, "")),
+    position = position_stack(vjust = 0.5),
+    color = "#FFFFFF",
+    fontface = "bold",
+    size = 3.5
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Terisi" = "#142D4E",
+      "Missing" = "#F28C28"
+    )
+  ) +
+  labs(
+    title = "Kelengkapan Variabel Baru Hasil Creating Variables",
+    x = "Variabel yang Dibentuk",
+    y = "Jumlah Observasi",
+    fill = "Status nilai"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", color = "#142D4E"),
+    axis.title = element_text(color = "#142D4E"),
+    axis.text = element_text(color = "#142D4E"),
+    axis.text.x = element_text(angle = 15, hjust = 1),
+    legend.title = element_text(face = "bold", color = "#142D4E"),
+    legend.text = element_text(color = "#142D4E"),
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = "#FFFFFF"),
+    plot.background = element_rect(fill = "#FFFFFF")
+  )
+```
+
+**Interpretasi:** `ID_Wilayah` berfungsi sebagai identitas gabungan provinsi dan kabupaten/kota, `ID_Baru` sebagai nomor urut, serta `Jenis_Wilayah` sebagai klasifikasi kabupaten atau kota. Ketiganya diharapkan terisi untuk seluruh observasi. `Total_Persentase` hanya dihitung jika tiga variabel pendidikan lengkap, sehingga jumlah missing pada variabel ini dapat mencerminkan missing pada data sumber.
+
+## 9.4 Visualisasi hasil recoding kategori SMA ke atas
+
+```{r viz-hasil-recoding}
+rekap_recoding <- data_bersih %>%
+  mutate(
+    Kategori_SMA = ifelse(
+      is.na(Kategori_SMA),
+      "Missing",
+      as.character(Kategori_SMA)
+    )
+  ) %>%
+  count(Kategori_SMA, name = "Jumlah_Wilayah") %>%
+  mutate(
+    Kategori_SMA = factor(
+      Kategori_SMA,
+      levels = c("Rendah", "Sedang", "Tinggi", "Missing")
+    )
+  )
+
+ggplot(
+  rekap_recoding,
+  aes(x = Kategori_SMA, y = Jumlah_Wilayah, fill = Kategori_SMA)
+) +
+  geom_col(width = 0.65, color = "#142D4E") +
+  geom_text(
+    aes(label = Jumlah_Wilayah),
+    vjust = -0.5,
+    color = "#142D4E",
+    fontface = "bold",
+    size = 4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Rendah" = "#142D4E",
+      "Sedang" = "#F28C28",
+      "Tinggi" = "#F6C77A",
+      "Missing" = "#FFFFFF"
+    ),
+    drop = FALSE
+  ) +
+  expand_limits(y = max(rekap_recoding$Jumlah_Wilayah) * 1.15) +
+  labs(
+    title = "Jumlah Wilayah Berdasarkan Kategori SMA ke Atas",
+    subtitle = "Kategori hasil recoding: Rendah, Sedang, dan Tinggi",
+    x = "Kategori hasil recoding",
+    y = "Jumlah Kabupaten/Kota"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", color = "#142D4E"),
+    plot.subtitle = element_text(color = "#F28C28"),
+    axis.title = element_text(color = "#142D4E"),
+    axis.text = element_text(color = "#142D4E"),
+    legend.position = "none",
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = "#FFFFFF"),
+    plot.background = element_rect(fill = "#FFFFFF")
+  )
+```
+
+**Interpretasi:** Grafik memperlihatkan hasil pengelompokan nilai numerik `SMA_ke_atas` ke dalam tiga kategori. Wilayah dengan persentase kurang dari 25% masuk kategori Rendah, 25% hingga kurang dari 40% masuk kategori Sedang, dan 40% atau lebih masuk kategori Tinggi. Grafik ini merupakan bukti perubahan bentuk informasi dari nilai numerik menjadi kategori, bukan perubahan nilai persentase sumber.
+
+## 9.5 Visualisasi perubahan struktur pada proses reshaping dan merging
+
+```{r viz-reshape-merging}
+ringkasan_dimensi <- data.frame(
+  Tahap = factor(
+    c(
+      "Data wide",
+      "Data long",
+      "Wide kembali",
+      "Hasil merging"
+    ),
+    levels = c(
+      "Data wide",
+      "Data long",
+      "Wide kembali",
+      "Hasil merging"
+    )
+  ),
+  Jumlah_Baris = c(
+    nrow(data_bersih),
+    nrow(data_long),
+    nrow(data_wide),
+    nrow(data_gabungan)
+  ),
+  Jumlah_Kolom = c(
+    ncol(data_bersih),
+    ncol(data_long),
+    ncol(data_wide),
+    ncol(data_gabungan)
+  )
+)
+
+dimensi_long <- ringkasan_dimensi %>%
+  tidyr::pivot_longer(
+    cols = c(Jumlah_Baris, Jumlah_Kolom),
+    names_to = "Ukuran",
+    values_to = "Jumlah"
+  ) %>%
+  mutate(
+    Ukuran = recode(
+      Ukuran,
+      "Jumlah_Baris" = "Jumlah baris",
+      "Jumlah_Kolom" = "Jumlah kolom"
+    )
+  )
+
+ggplot(
+  dimensi_long,
+  aes(x = Tahap, y = Jumlah, fill = Ukuran)
+) +
+  geom_col(position = "dodge", width = 0.7) +
+  geom_text(
+    aes(label = Jumlah),
+    position = position_dodge(width = 0.7),
+    vjust = -0.45,
+    color = "#142D4E",
+    fontface = "bold",
+    size = 3.3
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Jumlah baris" = "#142D4E",
+      "Jumlah kolom" = "#F28C28"
+    )
+  ) +
+  labs(
+    title = "Perubahan Dimensi Data pada Reshaping dan Merging",
+    x = "Tahapan pengolahan",
+    y = "Jumlah",
+    fill = "Ukuran data"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", color = "#142D4E"),
+    axis.title = element_text(color = "#142D4E"),
+    axis.text = element_text(color = "#142D4E"),
+    axis.text.x = element_text(angle = 15, hjust = 1),
+    legend.title = element_text(face = "bold", color = "#142D4E"),
+    legend.text = element_text(color = "#142D4E"),
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = "#FFFFFF"),
+    plot.background = element_rect(fill = "#FFFFFF")
+  )
+```
+
+**Interpretasi:** Pada proses wide ke long, tiga kolom kategori pendidikan disusun menjadi satu kolom kategori dan satu kolom nilai sehingga jumlah baris bertambah. Ketika dikembalikan ke wide, kategori kembali menjadi kolom. Hasil merging dua tabel yang berasal dari data yang sama diharapkan mempertahankan jumlah baris apabila kunci `ID_Wilayah` unik. Perubahan dimensi menunjukkan perubahan struktur tabel sesuai kebutuhan pengolahan.
+
+# BAB X. VISUALISASI DATA
+
+## 10.1 Perbandingan rata-rata tiga kategori pendidikan
+
+```{r viz-rata-rata}
+rata_rata <- data_bersih %>%
+  summarise(
+    `Kurang dari SD` = mean(Kurang_dari_SD, na.rm = TRUE),
+    `Tamat SD/SMP` = mean(Tamat_SD_SMP, na.rm = TRUE),
+    `SMA ke atas` = mean(SMA_ke_atas, na.rm = TRUE)
+  ) %>%
+  pivot_longer(everything(), names_to = "Kategori", values_to = "Rata_Rata")
+
+ggplot(rata_rata, aes(x = Kategori, y = Rata_Rata, fill = Kategori)) +
+  geom_col(width = 0.65, color = "#142D4E") +
+  geom_text(
+    aes(label = round(Rata_Rata, 2)),
+    vjust = -0.5,
+    fontface = "bold",
+    color = "#142D4E",
+    size = 4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Kurang dari SD" = "#142D4E",
+      "Tamat SD/SMP" = "#F28C28",
+      "SMA ke atas" = "#F6C77A"
+    )
+  ) +
+  expand_limits(y = max(rata_rata$Rata_Rata) * 1.12) +
+  labs(
+    title = "Rata-rata Persentase Pendidikan Penduduk Miskin",
+    x = "Kategori Pendidikan",
+    y = "Rata-rata Persentase (%)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      color = "#142D4E"
+    ),
+    axis.title = element_text(color = "#142D4E"),
+    axis.text = element_text(color = "#142D4E"),
+    legend.position = "none",
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = "#FFFFFF"),
+    plot.background = element_rect(fill = "#FFFFFF")
+  )
+```
+
+## 10.2 Persebaran data menggunakan boxplot
+
+```{r boxplot}
+# Mengubah data ke format long untuk visualisasi
+data_visual <- data_bersih %>%
+  select(
+    Kabupaten_Kota,
+    Provinsi,
+    Kurang_dari_SD,
+    Tamat_SD_SMP,
+    SMA_ke_atas
+  ) %>%
+  pivot_longer(
+    cols = c(
+      Kurang_dari_SD,
+      Tamat_SD_SMP,
+      SMA_ke_atas
+    ),
+    names_to = "Kategori_Pendidikan",
+    values_to = "Persentase"
+  ) %>%
+  filter(!is.na(Persentase))
+
+# Boxplot
+ggplot(
+  data_visual,
+  aes(
+    x = Kategori_Pendidikan,
+    y = Persentase,
+    fill = Kategori_Pendidikan
+  )
+) +
+  geom_boxplot(
+    width = 0.6,
+    alpha = 0.9,
+    color = "#142D4E",
+    outlier.color = "#F28C28",
+    outlier.size = 2
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Kurang_dari_SD" = "#142D4E",
+      "Tamat_SD_SMP" = "#F28C28",
+      "SMA_ke_atas" = "#F6C77A"
+    ),
+    labels = c(
+      "Kurang_dari_SD" = "Kurang dari SD",
+      "Tamat_SD_SMP" = "Tamat SD/SMP",
+      "SMA_ke_atas" = "SMA ke atas"
+    )
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "Kurang_dari_SD" = "Kurang dari SD",
+      "Tamat_SD_SMP" = "Tamat SD/SMP",
+      "SMA_ke_atas" = "SMA ke atas"
+    )
+  ) +
+  labs(
+    title = "Persebaran Pendidikan Penduduk Miskin",
+    x = "Kategori Pendidikan",
+    y = "Persentase (%)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      color = "#142D4E"
+    ),
+    axis.title = element_text(color = "#142D4E"),
+    axis.text = element_text(color = "#142D4E"),
+    legend.position = "none",
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = "#FFFFFF"),
+    plot.background = element_rect(fill = "#FFFFFF")
+  )
+```
+
+## 10.3 Sepuluh kabupaten/kota dengan persentase SMA ke atas tertinggi
+
+```{r top10}
+# Mengambil 10 wilayah dengan SMA ke atas tertinggi
+top_10_sma <- data_bersih %>%
+  filter(!is.na(SMA_ke_atas)) %>%
+  arrange(desc(SMA_ke_atas)) %>%
+  slice_head(n = 10)
+
+# Membuat grafik
+ggplot(
+  top_10_sma,
+  aes(
+    x = reorder(Kabupaten_Kota, SMA_ke_atas),
+    y = SMA_ke_atas
+  )
+) +
+  geom_col(
+    fill = "#142D4E",
+    width = 0.7
+  ) +
+  geom_text(
+    aes(label = sprintf("%.2f", SMA_ke_atas)),
+    hjust = -0.2,
+    color = "#F28C28",
+    fontface = "bold",
+    size = 3.5
+  ) +
+  coord_flip() +
+  expand_limits(y = max(top_10_sma$SMA_ke_atas) * 1.12) +
+  labs(
+    title = "10 Kabupaten/Kota dengan Persentase SMA ke Atas Tertinggi",
+    subtitle = "Peringkat berdasarkan persentase pendidikan SMA ke atas",
+    x = "Kabupaten/Kota",
+    y = "Persentase (%)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      color = "#142D4E",
+      size = 14
+    ),
+    plot.subtitle = element_text(
+      color = "#F28C28",
+      size = 10
+    ),
+    axis.title = element_text(
+      face = "bold",
+      color = "#142D4E"
+    ),
+    axis.text = element_text(color = "#142D4E"),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.y = element_blank(),
+    panel.background = element_rect(fill = "#FFFFFF"),
+    plot.background = element_rect(fill = "#FFFFFF")
+  )
+```
+
+```{r objek-top10, include=FALSE}
+jml_prov_top <- sort(table(as.character(top_10_sma$Provinsi)), decreasing = TRUE)
+jml_kota_top <- sum(top_10_sma$Jenis_Wilayah == "Kota")
+```
+
+Berdasarkan hasil pengurutan data, **`r top_10_sma$Kabupaten_Kota[1]`** di Provinsi `r top_10_sma$Provinsi[1]` menempati peringkat pertama dengan persentase penduduk miskin berpendidikan SMA ke atas sebesar `r fmt(top_10_sma$SMA_ke_atas[1])`%. Posisi berikutnya ditempati `r top_10_sma$Kabupaten_Kota[2]` (`r top_10_sma$Provinsi[2]`) sebesar `r fmt(top_10_sma$SMA_ke_atas[2])`% dan `r top_10_sma$Kabupaten_Kota[3]` (`r top_10_sma$Provinsi[3]`) sebesar `r fmt(top_10_sma$SMA_ke_atas[3])`%.
+
+Dari sepuluh kabupaten/kota tersebut, `r jml_kota_top` berstatus kota. Provinsi dengan wilayah terbanyak adalah `r names(jml_prov_top)[1]` (`r jml_prov_top[[1]]` wilayah).
+
+Hasil ini menunjukkan adanya perbedaan komposisi tingkat pendidikan penduduk miskin antarwilayah. Namun, persentase yang tinggi tidak berarti jumlah penduduk miskin berpendidikan SMA ke atas juga paling banyak, karena tabel ini menunjukkan proporsi, bukan jumlah absolut.
+
+# BAB XI. PERBANDINGAN WILAYAH
+
+Pada tahap ini, perbandingan dilakukan berdasarkan provinsi. Agar perbandingan ketiga kategori menggunakan dasar observasi yang sama, analisis ini hanya menggunakan kabupaten/kota yang memiliki nilai lengkap pada ketiga variabel pendidikan.
+
+## 11.1 Visualisasi perbandingan provinsi
+
+```{r perbandingan-provinsi}
+# Mengambil observasi lengkap
+data_lengkap <- data_bersih %>%
+  filter(
+    complete.cases(
+      Kurang_dari_SD,
+      Tamat_SD_SMP,
+      SMA_ke_atas
+    )
+  )
+
+# Menghitung rata-rata setiap provinsi
+perbandingan_provinsi <- data_lengkap %>%
+  group_by(Provinsi) %>%
+  summarise(
+    Jumlah_Wilayah = n(),
+    Kurang_dari_SD = mean(Kurang_dari_SD),
+    Tamat_SD_SMP = mean(Tamat_SD_SMP),
+    SMA_ke_atas = mean(SMA_ke_atas),
+    .groups = "drop"
+  )
+
+# Membulatkan hasil
+perbandingan_provinsi <- perbandingan_provinsi %>%
+  mutate(
+    across(
+      c(Kurang_dari_SD, Tamat_SD_SMP, SMA_ke_atas),
+      ~ round(.x, 2)
+    )
+  )
+
+# Menampilkan tabel
+kable(
+  perbandingan_provinsi,
+  caption = "Perbandingan Pendidikan Penduduk Miskin Antarprovinsi"
+)
+
+# Mengubah tabel ke format long
+data_provinsi_long <- perbandingan_provinsi %>%
+  pivot_longer(
+    cols = c(
+      Kurang_dari_SD,
+      Tamat_SD_SMP,
+      SMA_ke_atas
+    ),
+    names_to = "Kategori_Pendidikan",
+    values_to = "Rata_Rata"
+  )
+
+# Membuat grafik perbandingan
+ggplot(
+  data_provinsi_long,
+  aes(
+    x = Provinsi,
+    y = Rata_Rata,
+    fill = Kategori_Pendidikan
+  )
+) +
+  geom_col(
+    position = "dodge",
+    width = 0.7
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Kurang_dari_SD" = "#142D4E",
+      "Tamat_SD_SMP" = "#F28C28",
+      "SMA_ke_atas" = "#F6C77A"
+    ),
+    labels = c(
+      "Kurang_dari_SD" = "Kurang dari SD",
+      "Tamat_SD_SMP" = "Tamat SD/SMP",
+      "SMA_ke_atas" = "SMA ke atas"
+    )
+  ) +
+  labs(
+    title = "Perbandingan Pendidikan Penduduk Miskin Antarprovinsi",
+    subtitle = "Rata-rata persentase berdasarkan kategori pendidikan",
+    x = "Provinsi",
+    y = "Rata-rata Persentase (%)",
+    fill = "Kategori Pendidikan"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      color = "#142D4E",
+      size = 14
+    ),
+    plot.subtitle = element_text(
+      color = "#F28C28",
+      size = 10
+    ),
+    axis.title = element_text(
+      face = "bold",
+      color = "#142D4E"
+    ),
+    axis.text = element_text(
+      color = "#142D4E"
+    ),
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    ),
+    legend.title = element_text(
+      face = "bold",
+      color = "#142D4E"
+    ),
+    legend.text = element_text(
+      color = "#142D4E"
+    ),
+    panel.grid.minor = element_blank(),
+    panel.background = element_rect(fill = "#FFFFFF"),
+    plot.background = element_rect(fill = "#FFFFFF")
+  )
+```
+
+```{r objek-provinsi, include=FALSE}
+pp <- perbandingan_provinsi
+pp$Provinsi <- as.character(pp$Provinsi)
+```
+
+Interpretasi perbandingan wilayah (berdasarkan `r nrow(data_lengkap)` kabupaten/kota yang lengkap):
+
+1.  Kategori kurang dari SD: `r pp$Provinsi[which.max(pp$Kurang_dari_SD)]` memiliki rata-rata tertinggi sebesar `r fmt(max(pp$Kurang_dari_SD))`%, sedangkan `r pp$Provinsi[which.min(pp$Kurang_dari_SD)]` memiliki rata-rata terendah sebesar `r fmt(min(pp$Kurang_dari_SD))`%.
+
+2.  Kategori tamat SD/SMP: `r pp$Provinsi[which.max(pp$Tamat_SD_SMP)]` memiliki rata-rata tertinggi sebesar `r fmt(max(pp$Tamat_SD_SMP))`%, sedangkan `r pp$Provinsi[which.min(pp$Tamat_SD_SMP)]` memiliki rata-rata terendah sebesar `r fmt(min(pp$Tamat_SD_SMP))`%.
+
+3.  Kategori SMA ke atas: `r pp$Provinsi[which.max(pp$SMA_ke_atas)]` memiliki rata-rata tertinggi sebesar `r fmt(max(pp$SMA_ke_atas))`%, sedangkan `r pp$Provinsi[which.min(pp$SMA_ke_atas)]` memiliki rata-rata terendah sebesar `r fmt(min(pp$SMA_ke_atas))`%.
+
+Hasil tersebut menunjukkan bahwa setiap provinsi memiliki komposisi pendidikan penduduk miskin yang berbeda. Tidak ada satu pola yang sepenuhnya sama untuk seluruh provinsi.
+
+Catatan: rata-rata di atas adalah rata-rata sederhana antarkabupaten/kota pada 56 wilayah yang memiliki data lengkap. Nilai ini bukan agregat provinsi resmi. Rata-rata sederhana memberi bobot yang sama kepada setiap kabupaten/kota, sedangkan agregat provinsi berbasis jumlah penduduk dapat memberi bobot berbeda sesuai banyaknya penduduk pada tiap wilayah.
+
+### Catatan Sensitivitas: Pengaruh Penghapusan Observasi Tidak Lengkap
+
+*Bagian ini tambahan khusus data Sumbagsel.* Nilai yang hilang pada kategori Kurang_dari_SD terdapat pada empat wilayah, sedangkan SMA_ke_atas tersedia pada seluruh wilayah. Tabel berikut membandingkan rata-rata SMA ke atas dengan seluruh wilayah (mengabaikan NA pada kategori lain) dan rata-rata SMA ke atas pada subset yang lengkap untuk ketiga kategori. Perbedaan kedua angka menunjukkan dampak perubahan basis observasi, bukan perubahan nilai SMA ke atas.
+
+```{r sensitivitas}
+sensitivitas <- data_bersih %>%
+  group_by(Provinsi) %>%
+  summarise(
+    SMA_Seluruh_Wilayah = round(mean(SMA_ke_atas), 2),
+    .groups = "drop"
+  ) %>%
+  left_join(
+    perbandingan_provinsi %>% select(Provinsi, SMA_Observasi_Lengkap = SMA_ke_atas),
+    by = "Provinsi"
+  ) %>%
+  mutate(Selisih = round(SMA_Observasi_Lengkap - SMA_Seluruh_Wilayah, 2))
+
+kable(sensitivitas, caption = "Rata-rata SMA ke atas: observasi lengkap vs seluruh wilayah")
+```
+
+Provinsi yang paling terpengaruh adalah `r as.character(sensitivitas$Provinsi[which.max(abs(sensitivitas$Selisih))])` (selisih `r fmt(sensitivitas$Selisih[which.max(abs(sensitivitas$Selisih))])` poin). Peringkat provinsi pada kategori SMA ke atas sebaiknya ditafsirkan dengan hati-hati.
+
+## 11.2 Heatmap perbandingan provinsi
+
+Heatmap digunakan untuk mempermudah identifikasi provinsi yang memiliki rata-rata persentase relatif tinggi atau rendah pada masing-masing kategori.
+
+```{r heatmap}
+# Membuat heatmap
+ggplot(
+  data_provinsi_long,
+  aes(
+    x = Kategori_Pendidikan,
+    y = Provinsi,
+    fill = Rata_Rata
+  )
+) +
+  geom_tile(
+    color = "#FFFFFF",
+    linewidth = 1
+  ) +
+  geom_text(
+    aes(label = round(Rata_Rata, 2)),
+    color = "#142D4E",
+    fontface = "bold",
+    size = 3
+  ) +
+  scale_fill_gradient(
+    low = "#FFFFFF",
+    high = "#F28C28",
+    name = "Persentase (%)"
+  ) +
+  labs(
+    title = "Heatmap Pendidikan Penduduk Miskin Antarprovinsi",
+    subtitle = "Perbandingan rata-rata persentase berdasarkan kategori pendidikan",
+    x = "Kategori Pendidikan",
+    y = "Provinsi",
+    fill = "Persentase (%)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      color = "#142D4E",
+      size = 14
+    ),
+    plot.subtitle = element_text(
+      color = "#F28C28",
+      size = 10
+    ),
+    axis.title = element_text(
+      face = "bold",
+      color = "#142D4E"
+    ),
+    axis.text = element_text(
+      color = "#142D4E"
+    ),
+    legend.title = element_text(
+      face = "bold",
+      color = "#142D4E"
+    ),
+    legend.text = element_text(
+      color = "#142D4E"
+    ),
+    panel.grid = element_blank(),
+    panel.background = element_rect(fill = "#FFFFFF"),
+    plot.background = element_rect(fill = "#FFFFFF")
+  )
+```
+
+## 11.3 Perbandingan kota dan kabupaten
+
+*Bagian ini tambahan khusus data Sumbagsel*, memanfaatkan variabel `Jenis_Wilayah` yang dibuat pada Bab 4.1.
+
+```{r kota-kabupaten}
+banding_jenis <- data_lengkap %>%
+  group_by(Jenis_Wilayah) %>%
+  summarise(
+    Jumlah_Wilayah = n(),
+    Kurang_dari_SD = round(mean(Kurang_dari_SD), 2),
+    Tamat_SD_SMP = round(mean(Tamat_SD_SMP), 2),
+    SMA_ke_atas = round(mean(SMA_ke_atas), 2),
+    .groups = "drop"
+  )
+
+kable(banding_jenis, caption = "Perbandingan Rata-rata Kota dan Kabupaten")
+```
+
+## 11.4 Kesimpulan perbandingan wilayah
+
+```{r objek-jenis, include=FALSE}
+bj <- as.data.frame(banding_jenis)
+bj$Jenis_Wilayah <- as.character(bj$Jenis_Wilayah)
+kota_sma <- bj$SMA_ke_atas[bj$Jenis_Wilayah == "Kota"]
+kab_sma <- bj$SMA_ke_atas[bj$Jenis_Wilayah == "Kabupaten"]
+```
+
+Berdasarkan hasil perbandingan, terdapat perbedaan komposisi pendidikan penduduk miskin antarprovinsi di Sumatera Bagian Selatan. `r pp$Provinsi[which.max(pp$Kurang_dari_SD)]` memiliki rata-rata persentase tertinggi pada kategori kurang dari SD, yaitu `r fmt(max(pp$Kurang_dari_SD))`%. Sementara itu, `r pp$Provinsi[which.max(pp$SMA_ke_atas)]` memiliki rata-rata tertinggi pada kategori SMA ke atas, yaitu `r fmt(max(pp$SMA_ke_atas))`%. Untuk kategori tamat SD/SMP, rata-rata tertinggi terdapat di Provinsi `r pp$Provinsi[which.max(pp$Tamat_SD_SMP)]` sebesar `r fmt(max(pp$Tamat_SD_SMP))`%.
+
+Berdasarkan jenis wilayah, rata-rata persentase SMA ke atas pada kota (`r fmt(kota_sma)`%) jauh lebih tinggi daripada kabupaten (`r fmt(kab_sma)`%).
+
+Hasil ini memperlihatkan bahwa karakteristik pendidikan penduduk miskin tidak seragam di setiap provinsi. Perbedaan tersebut dapat menjadi dasar untuk mengidentifikasi wilayah yang memerlukan perhatian lebih lanjut dalam program peningkatan pendidikan.
+
+# BAB XII. KESIMPULAN KESELURUHAN
+
+Berdasarkan proses data wrangling yang telah dilakukan, dataset persentase penduduk miskin menurut pendidikan yang ditamatkan di wilayah Sumatera Bagian Selatan tahun 2025 layak digunakan sebagai objek pengolahan data.
+
+Tahapan pengolahan meliputi identifikasi struktur data, data cleaning, penciptaan variabel baru, subsetting, sorting, recoding, merging, dan reshaping.
+
+Permasalahan utama yang ditemukan adalah adanya missing value dan simbol nonnumerik (`NA` dan `–`) pada variabel pendidikan kurang dari SD, serta struktur tabel yang mencampur baris ringkasan provinsi dengan data kabupaten/kota. Permasalahan tersebut ditangani dengan mengubah simbol menjadi missing value, memisahkan baris ringkasan provinsi, dan mempertahankan nilai yang tidak tersedia sebagai NA.
+
+Hasil akhir menunjukkan bahwa dataset telah memiliki struktur yang lebih terorganisasi dan dapat digunakan untuk analisis statistik lebih lanjut.
+
+Dengan demikian, penerapan teknik data wrangling membantu meningkatkan kualitas, konsistensi, dan kesiapan dataset sebelum memasuki tahap analisis statistik.
+
+Berdasarkan hasil Data Wrangling serta analisis statistik deskriptif, visualisasi, dan perbandingan wilayah terhadap data persentase penduduk miskin berdasarkan tingkat pendidikan di Sumatera Bagian Selatan tahun 2025, diperoleh beberapa kesimpulan sebagai berikut.
+
+1.  Kategori pendidikan **`r sd_tab$Variabel[idx_mean_max]`** memiliki rata-rata persentase tertinggi sebesar **`r fmt(sd_tab$Mean[idx_mean_max])`%**. Rata-rata kategori kurang dari SD adalah **`r fmt(sd_tab$Mean[1])`%** dan SMA ke atas **`r fmt(sd_tab$Mean[3])`%**.
+2.  Kategori **`r sd_tab$Variabel[idx_sd_max]`** memiliki standar deviasi terbesar, yaitu **`r fmt(sd_tab$Standar_Deviasi[idx_sd_max])`**, yang menunjukkan variasi paling tinggi antarkabupaten/kota dibandingkan kategori pendidikan lainnya.
+3.  Berdasarkan hasil visualisasi dan pemeringkatan wilayah, **`r top_10_sma$Kabupaten_Kota[1]`** memiliki persentase penduduk miskin dengan pendidikan SMA ke atas tertinggi, yaitu **`r fmt(top_10_sma$SMA_ke_atas[1])`%**.
+4.  Hasil perbandingan antarprovinsi menunjukkan adanya perbedaan komposisi pendidikan penduduk miskin di Sumatera Bagian Selatan. Provinsi **`r pp$Provinsi[which.max(pp$Kurang_dari_SD)]`** memiliki rata-rata tertinggi pada kategori kurang dari SD, sedangkan Provinsi **`r pp$Provinsi[which.max(pp$SMA_ke_atas)]`** memiliki rata-rata tertinggi pada kategori SMA ke atas.
+5.  Proses Data Wrangling yang meliputi pembersihan, penyesuaian struktur, dan transformasi data telah menghasilkan dataset yang dapat digunakan untuk analisis lanjutan. Dataset tersebut dapat dimanfaatkan untuk statistik deskriptif, visualisasi, serta perbandingan karakteristik antarwilayah.
+
+Secara keseluruhan, analisis ini memberikan gambaran mengenai variasi komposisi tingkat pendidikan penduduk miskin di kabupaten/kota pada lima provinsi di Sumatera Bagian Selatan tahun 2025. Hasil analisis bersifat deskriptif sehingga tidak dimaksudkan untuk menyimpulkan hubungan sebab-akibat antara tingkat pendidikan dan kemiskinan. Karena ketiga kategori berjumlah 100% pada setiap wilayah, data ini menggambarkan komposisi pendidikan di antara penduduk miskin, bukan tingkat kemiskinan menurut pendidikan.
+
+## Catatan Akhir: Mengapa Nilai NA Tidak Diganti?
+
+Pada dataset ini terdapat **4 nilai hilang** pada variabel `Kurang_dari_SD`, sedangkan variabel `Tamat_SD_SMP` dan `SMA_ke_atas` tidak memiliki nilai hilang. Nilai tersebut berasal dari representasi pada tabel sumber yang berupa teks `NA` atau tanda pisah (`–`), bukan angka persentase yang dapat langsung dihitung. Setelah cleaning, kedua bentuk tersebut diseragamkan menjadi `NA` agar dikenali R sebagai nilai yang tidak tersedia.
+
+Nilai `NA` tidak langsung diganti dengan nol, rata-rata, atau angka perkiraan karena tidak ada angka pengganti yang dinyatakan secara eksplisit pada sel sumber. Mengganti `NA` dengan nol akan mengasumsikan bahwa persentasenya benar-benar 0%, padahal tanda `–` atau teks `NA` hanya menunjukkan bahwa angka tidak dicantumkan. Mengganti dengan rata-rata juga dapat mengubah karakteristik data dan memengaruhi hasil statistik.
+
+Dalam laporan ini, nilai asli tetap dipertahankan agar hasil analisis tidak menyajikan angka dugaan seolah-olah merupakan data resmi. Sebagai pemeriksaan tambahan, karena ketiga kategori pendidikan membentuk komposisi yang mendekati 100%, nilai kategori yang hilang dapat ditelusuri secara matematis apabila dua kategori lainnya tersedia. Hasil perhitungan tersebut disimpan secara terpisah pada `Kurang_dari_SD_Imputasi` dan diberi penanda `Imputasi_Kurang_SD`; hasil itu **bukan pengganti nilai asli dan bukan angka resmi BPS**.
+
+Dengan demikian, penyebab langsung munculnya `NA` yang dapat dipastikan dari dataset adalah nilai pada sumber tidak disajikan sebagai angka (ditulis `NA` atau `–`). Alasan mengapa sumber tidak mencantumkan angka tersebut tidak dapat dipastikan hanya dari tabel yang tersedia. Karena itu, mempertahankan `NA` pada variabel asli merupakan pilihan yang lebih transparan dan menghindari pembuatan informasi yang tidak didukung sumber.
